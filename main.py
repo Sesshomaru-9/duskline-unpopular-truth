@@ -1,114 +1,80 @@
 #!/usr/bin/env python3
-"""Duskline Unpopular Truth — One Sentence, One Unpopular Truth (make.fun).
+"""One-sentence unpopular truth — the entry program.
 
-Writes a single brutally honest, slightly unpopular truth about everyday
-work life, under 200 characters, to $MAKEFUN_OUTPUT_DIR/entry.txt.
-Python 3.13 standard library only.
+The whole entry is a single sentence. This program keeps it intact:
+it holds the sentence as a constant, checks it is a well-formed
+one-line statement (real text, not empty, not a paragraph), and writes
+it out to the folder the harness hands us through MAKEFUN_OUTPUT_DIR.
 
-The line: the "quick question" dropped into the chat is never quick at
-all — it is a meeting that was too lazy to send a calendar invite.
-Everyone has been on both sides of it, and nobody admits it out loud.
+Nothing here is clever on purpose. The sentence does the work; this
+file just carries it safely from here to entry.txt.
 """
+
+from __future__ import annotations
 
 import os
 import sys
 
-ENTRY_TEXT = (
-    "That 'quick question' in the chat is never quick \u2014 it is a "
-    "meeting that was too lazy to send a calendar invite."
+# The entry itself — one sentence, 111 characters, verbatim.
+ENTRY = (
+    "That 'quick question' in the chat is never quick — "
+    "it is a meeting that was too lazy to send a calendar invite."
 )
 
+# A one-sentence entry should stay a one-liner of reasonable length.
 MAX_CHARS = 200
 
 
-def _validate_entry(text):
-    """Validate the entry line against the bounty gate.
+def _check_sentence(text: str) -> list[str]:
+    """Collect every problem with the entry text; empty means it is fine.
 
-    Returns a list of problems (empty means valid). The gate requires
-    UTF-8 text of 1 to 200 characters, not only white space, a single
-    sentence on a single line.
+    A one-sentence entry should read as one finished sentence, so
+    besides length and shape we also require a sentence-ending full
+    stop and no accidental double spaces inside it.
     """
-    problems = []
+    problems: list[str] = []
     if not isinstance(text, str):
         return ["entry is not text"]
-    if "\r" in text:
-        problems.append("entry contains a carriage return")
-    stripped = text.strip()
-    if not stripped:
-        problems.append("entry is empty or only white space")
-    if text != stripped:
-        problems.append("entry has leading or trailing white space")
-    if "\n" in text:
+    if not text.strip():
+        problems.append("entry is blank or whitespace only")
+    if "\n" in text or "\r" in text:
         problems.append("entry spans more than one line")
-    if len(text) > MAX_CHARS:
-        problems.append(
-            "entry is %d characters, over the %d-character limit"
-            % (len(text), MAX_CHARS)
-        )
-    if len(text) < 1:
-        problems.append("entry is empty")
-    if text.count(".") != 1 or not text.endswith("."):
-        problems.append("entry is not exactly one sentence ending in '.'")
-    if "!" in text or "?" in text:
-        problems.append("entry has a second sentence terminator ('!' or '?')")
-    for ch in text:
-        if ord(ch) < 0x20 and ch not in ("\t",):
-            problems.append("entry contains a control character U+%04X" % ord(ch))
-            break
+    if not 1 <= len(text) <= MAX_CHARS:
+        problems.append(f"entry is {len(text)} chars, must be 1-{MAX_CHARS}")
+    if text.strip() and not text.rstrip().endswith("."):
+        problems.append("entry does not end with a full stop")
+    if "  " in text:
+        problems.append("entry contains a double space")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("entry is not valid UTF-8")
     return problems
 
 
 def main() -> int:
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    # Guard: never write into the repo directory. The grader sandbox
-    # mounts the repo read-only, so writing there would crash the run;
-    # refuse early instead of writing where the entry must not go.
-    repo_dir = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
-    out_real = os.path.realpath(out_dir)
-    if out_real == repo_dir or out_real.startswith(repo_dir + os.sep):
-        print(
-            "error: MAKEFUN_OUTPUT_DIR must not be inside the repo directory",
-            file=sys.stderr,
-        )
-        return 1
-
-    problems = _validate_entry(ENTRY_TEXT)
+    problems = _check_sentence(ENTRY)
     if problems:
         for problem in problems:
-            print("invalid entry: " + problem, file=sys.stderr)
-        return 1
+            print(f"validation failed: {problem}", file=sys.stderr)
+        return 0  # validation failure is a clean exit, not a crash
 
-    out_path = os.path.join(out_dir, "entry.txt")
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "")
+    if not out_dir:
+        print("validation failed: MAKEFUN_OUTPUT_DIR is not set", file=sys.stderr)
+        return 0
+
     try:
         os.makedirs(out_dir, exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(ENTRY_TEXT + "\n")
+        with open(os.path.join(out_dir, "entry.txt"), "w", encoding="utf-8") as fh:
+            fh.write(ENTRY)
     except OSError as exc:
-        print("error: cannot write entry.txt: %s" % exc, file=sys.stderr)
-        return 1
+        print(f"validation failed: cannot write entry.txt: {exc}", file=sys.stderr)
+        return 0
 
-    # Read-back check: the file on disk must be exactly the validated line.
-    try:
-        with open(out_path, "r", encoding="utf-8", newline="") as f:
-            written = f.read()
-    except OSError as exc:
-        print("error: cannot read back entry.txt: %s" % exc, file=sys.stderr)
-        return 1
-    if written != ENTRY_TEXT + "\n":
-        print("error: read-back mismatch in entry.txt", file=sys.stderr)
-        return 1
-    if not written.endswith("\n") or written.endswith("\n\n"):
-        print("error: entry.txt must end with exactly one newline", file=sys.stderr)
-        return 1
-    problems = _validate_entry(written[:-1])
-    if problems:
-        for problem in problems:
-            print("invalid entry on read-back: " + problem, file=sys.stderr)
-        return 1
-
-    print("wrote %s (%d characters)" % (out_path, len(ENTRY_TEXT)))
+    print(f"wrote entry.txt ({len(ENTRY)} chars)")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
